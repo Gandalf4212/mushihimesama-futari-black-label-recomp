@@ -1,0 +1,27 @@
+name: Retain three Actions artifacts
+on:
+  push:
+    paths: ['.github/workflows/retain-three.yml']
+  workflow_dispatch:
+  schedule:
+    - cron: '27 4 * * *'
+permissions:
+  actions: write
+concurrency: retain-three
+jobs:
+  prune:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Keep newest three unexpired artifacts across all workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          endpoint="repos/$GITHUB_REPOSITORY/actions/artifacts"
+          gh api --paginate --slurp "$endpoint?per_page=100" |
+            jq '[.[].artifacts[] | select(.expired == false)] | unique_by(.id) | sort_by(.created_at,.id) | reverse' > manifest.json
+          jq '.[0:3] | map(.id)' manifest.json
+          for id in $(jq -r '.[3:][].id' manifest.json); do
+            echo "Deleting Actions artifact $id"
+            gh api --method DELETE "$endpoint/$id"
+          done
